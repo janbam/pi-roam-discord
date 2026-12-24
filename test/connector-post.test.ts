@@ -119,8 +119,11 @@ it("posts what a person confirmed, once, as the bot, and nothing before", async 
 		enforce_nonce: true,
 		allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
 	});
-	// The same request named again posts nothing more, and answers the same message.
-	assert.equal((await postAt(request)).kind, "posted");
+	// Replay returns the already-recorded receipt even if the connector can no longer send as that bot.
+	const receipt = await postAt(request);
+	assert.equal(receipt.kind, "posted");
+	await setToken(REPLACEMENT.token);
+	assert.deepEqual(await postAt(request), receipt);
 	assert.equal(posted().length, 1);
 });
 
@@ -193,7 +196,9 @@ it("does not post as a replacement bot, even when it has the same name and acces
 it("keeps an approval valid when the same bot gets a new token", async () => {
 	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
 	const { request } = await asked();
+	// Discord no longer accepts the old token, so a successful send must use the new one.
 	await setToken(ROTATED.token);
+	discord.revokeToken(TOKEN);
 	await confirm(request, { channel: GENERAL, text: "Hi" });
 	assert.match(await answerIn(session), /"posted":true/);
 	assert.equal(posted().length, 1);

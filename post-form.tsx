@@ -35,8 +35,15 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	if (status !== "open") return null;
 	const { connector, bot, botId, channel, replyTo } = input;
 	const text = edited ?? input.text;
+	// A legacy draft stays readable and dismissible but cannot authorize a send.
 	const problem =
-		text.trim() === "" ? t("postEmpty") : text.length > MESSAGE_MAX ? t("postTooLong", MESSAGE_MAX) : undefined;
+		botId === undefined
+			? t("postUnbound")
+			: text.trim() === ""
+				? t("postEmpty")
+				: text.length > MESSAGE_MAX
+					? t("postTooLong", MESSAGE_MAX)
+					: undefined;
 	const pings = pingsIn(text, input.names);
 	const blocked = pending || refreshing || !canAnswer;
 	const post = () => {
@@ -89,7 +96,7 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 						</Button>
 						<Button
 							data-discord-post-edit=""
-							disabled={blocked}
+							disabled={blocked || botId === undefined}
 							hierarchy="secondary"
 							onClick={() => setEdited(edited === undefined ? input.text : undefined)}
 						>

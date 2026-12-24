@@ -322,6 +322,14 @@ describe("the question before a post", () => {
 		);
 	});
 
+	it("explains why a legacy approval cannot post and still allows declining it", async () => {
+		const { on, answers, declines } = await asked({ input: { ...DRAFT, botId: undefined } });
+		assert.match(document.body.textContent ?? "", /Ask for a new approval/);
+		assert.equal((await drawn<HTMLButtonElement>("[data-discord-post-confirm]")).disabled, true);
+		await on.user.click(await drawn<HTMLElement>("[data-discord-post-decline]"));
+		assert.deepEqual([answers.length, declines.length], [0, 1]);
+	});
+
 	it("declines", async () => {
 		const { on, answers, declines } = await asked();
 		await on.user.click(await drawn<HTMLElement>("[data-discord-post-decline]"));

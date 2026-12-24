@@ -272,21 +272,24 @@ export function serveConnectors(host: FacetHost<PiRoamPrincipal>): void {
 						break;
 				}
 				const confirmed = confirmedIn(outcome.result, connector);
-				// Verify the sender with the same credential the client will use for the post.
+				// A prior send's receipt remains true even if the connector's credentials have changed.
+				const key = { connector, request };
+				const recorded = await self.tx((tx) => tx.get(posts, key), ctx);
+				if (recorded !== undefined) return receiptOf(recorded, confirmed.text);
+
+				// Verify the sender with the same credential the client will use for the new post.
 				const { client } = await open(connector, ctx);
 				if (confirmed.botId === undefined || (await client.identity()).id !== confirmed.botId)
 					throw invalid("args", "discord: the bot no longer matches this approval; ask for a new approval");
 				const guild = await client.guildOf(confirmed.channel);
-				const key = { connector, request };
+
+				// Claim the send atomically; another caller may have claimed it during the Discord checks.
 				const before = await self.tx(async (tx) => {
 					const row = await tx.get(posts, key);
 					if (row === undefined) tx.put(posts, { ...key, message: "", link: "" });
 					return row;
 				}, ctx);
-				if (before !== undefined) {
-					if (before.message === "") throw unsure();
-					return { kind: "posted", message: before.message, link: before.link, text: confirmed.text };
-				}
+				if (before !== undefined) return receiptOf(before, confirmed.text);
 				let message: string;
 				try {
 					message = await client.send(confirmed, nonceOf(request));
@@ -321,6 +324,12 @@ function confirmedIn(result: JsonValue, connector: ConnectorId): ConfirmedPost {
 	if (confirmed?.connector !== connector)
 		throw invalid("args", "discord: this request confirms no post through this connector");
 	return confirmed;
+}
+
+/** Returns a recorded receipt, or refuses to send again when the record has no Discord message ID. */
+function receiptOf({ message, link }: { message: string; link: string }, text: string): PostOutcome {
+	if (message === "") throw unsure();
+	return { kind: "posted", message, link, text };
 }
 
 /** A post that was sent off, its outcome unknown. */

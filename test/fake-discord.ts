@@ -94,6 +94,8 @@ export class FakeDiscord {
 	readonly #ws: WebSocketServer;
 	readonly #sockets = new Set<WebSocket>();
 	readonly #waiters = new Set<() => void>();
+	/** Credentials no longer accepted by the REST API, as after a token reset. */
+	readonly #revoked = new Set<string>();
 	#seq = 0;
 
 	private constructor(options: FakeOptions) {
@@ -109,6 +111,11 @@ export class FakeDiscord {
 		const fake = new FakeDiscord(options);
 		await new Promise<void>((resolve) => fake.#http.listen(0, "127.0.0.1", resolve));
 		return fake;
+	}
+
+	/** Refuses future REST calls made with a superseded credential. */
+	revokeToken(token: string): void {
+		this.#revoked.add(token);
 	}
 
 	/** Its gateway's address. */
@@ -319,7 +326,7 @@ export class FakeDiscord {
 			return;
 		}
 		const tokens = [this.#options.token, ...(this.#options.others ?? []).map((each) => each.token)];
-		if (!tokens.some((token) => request.headers.authorization === `Bot ${token}`))
+		if (!tokens.some((token) => !this.#revoked.has(token) && request.headers.authorization === `Bot ${token}`))
 			return json(401, { message: "401: Unauthorized" });
 		this.requests.push(`${request.method} ${url.pathname.slice("/api/v10".length)}${url.search}`);
 		const refusal = this.refusals.find((each) => each.times > 0 && each.path.test(url.pathname));
