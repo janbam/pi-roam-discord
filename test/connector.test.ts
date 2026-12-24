@@ -565,6 +565,20 @@ it("has no tools in an unconfigured session and opens no Discord listener even w
 			)!;
 			await refused(ref.listServers({}, ctx), "forbidden");
 		}, context);
+		// Moving the same configured Thing into a different session may give it Use, but never activates it.
+		await asOwner(async (ctx) => {
+			const move = withTicks(await ctx.get(Workspace, { workspace: quiet.workspace }), "move")!;
+			await move.moveThing({ thing: connector, from: top }, ctx);
+		});
+		await quiet.held(connector, (held) => held.depth === 0 && held.granted.has("use"), context);
+		await expectNoTools();
+		await quiet.host.root(async (ctx) => {
+			const ref = withTicks(
+				await ctx.get(ConnectorKind.contract, { workspace: quiet.workspace, thing: connector }),
+				"use",
+			)!;
+			await assert.rejects(ref.listServers({}, ctx), /connector belongs to another session/);
+		}, context);
 		assert.deepEqual(discord.requests, []);
 		assert.equal(discord.connections, 0);
 	} finally {

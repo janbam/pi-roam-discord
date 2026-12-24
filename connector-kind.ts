@@ -276,7 +276,7 @@ export const ConnectorKind = discordPlugin.thing("connector", {
 	// A session worker must not be able to move its saved credential into a different session.
 	placeAtLeast: admin,
 	override: true,
-	state: { status: ConnectorStatus, token: bool(), servers: arr(ConnectorServer) },
+	state: { active: bool(), status: ConnectorStatus, token: bool(), servers: arr(ConnectorServer) },
 	methods: {
 		/** Asks Discord how the bot stands and which servers it is in: `status` and `servers` say it. */
 		check: method(obj({})),
@@ -310,6 +310,7 @@ export const ConnectorKind = discordPlugin.thing("connector", {
 			label: messages.message("tickUse"),
 			for: "agents",
 			gives: [
+				"active",
 				"listServers",
 				"listChannels",
 				"listThreads",

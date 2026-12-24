@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { chord, RequestSettled, raiseAsAgents } from "@earendil-works/pi-roam/v1/worker";
 import {
+	againWhen,
 	answered,
 	defineTool,
 	getThingWith,
@@ -98,9 +99,13 @@ export function serveConnectorTools(self: FacetSelf): void {
 	thingHarness(self, ConnectorKind, (things) => {
 		// Local placement is the opt-in; inherited Things must not advertise Discord tools.
 		const local = things.find((thing) => thing.depth === 0 && thing.granted.has("use"));
-		return local === undefined
-			? {}
-			: { description: DESCRIPTION, instructions: INSTRUCTIONS, tools: toolsOf(local.thing) };
+		const ready = local?.ref.active;
+		if (local === undefined || ready === undefined) return {};
+		// Follow the local opt-in as its token is saved, without injecting a message or waking a run.
+		return {
+			again: againWhen([ready], (active) => active),
+			...(ready.value ? { description: DESCRIPTION, instructions: INSTRUCTIONS, tools: toolsOf(local.thing) } : {}),
+		};
 	});
 }
 

@@ -10,7 +10,7 @@ Opt in one Pi session to search and read Discord on demand. A person approves th
 4. Click **Add to a Discord server**, pick the server, and authorize. You need **Manage Server** there, or a server admin to install a Public Bot. The link requests no server-wide bot permissions. The bot may still inherit access from `@everyone`: restrict its role or channel overrides and verify the actual channels it can see. Start with one test channel. Allow **View Channel** and **Read Message History** where it should read, and only add **Send Messages** (or **Send Messages in Threads**) where it should post. No Administrator, Mention Everyone, or management permissions.
 5. Back in the connector, click **Check again** if needed, then ask the agent to list the Discord servers and read the last three messages in your test channel. For a test post, approve or decline the card in that session. Posts come from the bot, not your Discord user.
 
-Each session can have one connector. Nothing is inherited by other sessions. To disconnect, delete the session’s connector and, if no longer used, revoke the token in Discord. Closing the settings tab does not disconnect the session.
+Each session can have one connector. Nothing is inherited by other sessions. Moving a connector does not transfer its opt-in or credential; create a fresh connector in the destination session instead. To disconnect, delete the session’s connector and, if no longer used, revoke the token in Discord. Closing the settings tab does not disconnect the session.
 
 ## On-demand tools
 

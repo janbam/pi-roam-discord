@@ -84,6 +84,7 @@ async function opened(ticks: string[], state: State, checked?: State): Promise<P
 			},
 			serve: [
 				standIn(ConnectorKind, ({ self }) => ({
+					active: () => token.watch(self),
 					status: () => status.watch(self),
 					token: () => token.watch(self),
 					servers: () => servers.watch(self),

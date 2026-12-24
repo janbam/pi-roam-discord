@@ -73,7 +73,7 @@ it("walks a new connector to its server, and posts an agent's message as the per
 			const input = { workspace: session, name: "Discord", input: {}, by };
 			return (await makeThing(await ctx.get(Things, {}), ConnectorKind, input, ctx)).thing;
 		}, context);
-		await page.open(`/w/${session}/t/${connector}/settings`);
+		await page.open(`/w/${pi}/${session}/-/~side/pi.coding.session-settings/thing/${connector}?app=pi.coding.app`);
 		await b.wait(`document.querySelector('[data-discord-step="setup"]') !== null`);
 		await shot("connector-1-setup");
 		await b.type("[data-discord-token-field]", TOKEN);

@@ -6,13 +6,21 @@ import {
 	type PiRoamPrincipal,
 	SessionRequests,
 	ThingPlace,
-	type WorkspaceId,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ConnectorKind } from "./connector-kind.ts";
 import { type ConnectorView, DiscordConnectors, serveConnectors } from "./connectors.ts";
+import { discordPlugin } from "./plugin.ts";
 import { PostRequest } from "./post-request.ts";
+
+/** The session a person opted in. Moving a Thing never transfers its opt-in. */
+const Origin = discordPlugin.thingValue(ConnectorKind, "connector-origin", {
+	version: 1,
+	schema: WorkspaceId,
+	empty: "" as WorkspaceId,
+});
 
 /** What a connector shows before its token is saved. */
 const NO_CONNECTOR: ConnectorView = { status: { kind: "no-token" }, token: false, servers: [] };
@@ -27,9 +35,14 @@ export default defineFacet((host, self) => {
 	serveConnectors(host);
 	serveRequestTypes(self, [PostRequest]);
 	thingServer(host, ConnectorKind, {
-		implement: ({ thing: connector, workspace, self }) => {
+		values: [Origin],
+		implement: ({ thing: connector, workspace, caller, self }) => {
 			const connectors = self.get(DiscordConnectors, {});
-			const view = () => self.derive([connectors.views], ([views]) => views[connector] ?? NO_CONNECTOR);
+			const origin = Origin.at(self, connector);
+			const view = () =>
+				self.derive([origin.value, connectors.views], ([home, views]) =>
+					home === workspace ? (views[connector] ?? NO_CONNECTOR) : NO_CONNECTOR,
+				);
 			// Check the thing's live home, not just the workspace from which the caller opened it.
 			const local = async (ctx: Ctx<PiRoamPrincipal>) => {
 				const place = await ctx.get(ThingPlace, { thing: connector });
@@ -39,15 +52,26 @@ export default defineFacet((host, self) => {
 				) {
 					throw forbidden("discord: use only the connector in your own session");
 				}
-				await requireSession(workspace, ctx);
+				// A moved connector cannot reuse its credential in a different session, even with Admin.
+				if (origin.value.value !== workspace) {
+					throw forbidden("discord: the connector belongs to another session; create a new connector here");
+				}
 				return connectors;
 			};
 			return {
+				active: () =>
+					self.derive(
+						[view()],
+						([current]) => caller.kind === "agent" && caller.session === workspace && current.token,
+					),
 				status: () => self.derive([view()], ([now]) => now.status),
 				token: () => self.derive([view()], ([now]) => now.token),
 				servers: () => self.derive([view()], ([now]) => now.servers),
 				check: async (_args, ctx) => (await local(ctx)).check({ connector }, ctx),
-				setToken: async ({ token }, ctx) => (await local(ctx)).setToken({ connector, token }, ctx),
+				setToken: async ({ token }, ctx) => {
+					if (ctx.principal?.kind !== "person") throw forbidden("discord: a person must save the bot token");
+					return (await local(ctx)).setToken({ connector, token }, ctx);
+				},
 				listServers: async (_args, ctx) => (await local(ctx)).listServers({ connector }, ctx),
 				listChannels: async (args, ctx) => (await local(ctx)).listChannels({ connector, args }, ctx),
 				listThreads: async (args, ctx) => (await local(ctx)).listThreads({ connector, args }, ctx),
@@ -66,7 +90,11 @@ export default defineFacet((host, self) => {
 				},
 			};
 		},
-		making: ({ workspace }, ctx) => requireSession(workspace, ctx),
+		making: async ({ thing, workspace, by }, ctx) => {
+			if (by.kind !== "person") throw forbidden("discord: a person must opt in a session");
+			await requireSession(workspace, ctx);
+			await Origin.start(thing, workspace, ctx);
+		},
 		/** Its rows go with it (its token's secret goes with the thing); safe to repeat. */
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(DiscordConnectors, {})).clear({ connector: thing }, ctx);
