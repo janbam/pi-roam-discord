@@ -1,7 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "badlogic.discord-box",
-	"version": "0.1.0",
-	"title": "Box (test)",
-	"description": "A stand-in machine kind for the Discord plugin's tests: a folder of the test's own, reached through its own connector."
-}

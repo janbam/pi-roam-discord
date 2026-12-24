@@ -1,14 +1,8 @@
-// The Discord connector kind (`badlogic.discord.connector`): a bot's token with which the agents at and below its place
-// search and read Discord, and post once a person confirmed (`post-request.ts`). It answers nobody in Discord and holds no connection:
-// Discord is asked only when an agent asks, or its Settings do (`check`). It knows nothing of the Discord bot kind,
-// also when both have the same bot's token.
-//
-// Like the other things that give agents tools, one lives per place and the nearest one applies (`override`). Its token
-// is in Pi's Secrets: only whether it has one is state. Read (Viewer) shows how it stands and its servers; Use (agents)
-// gives what the tools call; Edit (people, Editor) sets the token. Every bot sees what its Discord servers' admins let
-// it see, and so does everyone whose agents use it. Data only: every facet imports it.
+// A bot credential whose Discord tools apply only within the session that holds it. Discord is contacted on demand,
+// never by a listener. The token stays in Pi's Secrets; only Settings can change it.
 
 import {
+	admin,
 	arr,
 	bool,
 	described,
@@ -279,8 +273,10 @@ export const ConnectorKind = discordPlugin.thing("connector", {
 	version: 1,
 	// A credential comes with it: a person makes one, as they make an MCP server.
 	make: { atLeast: editor, for: "people" },
+	// A session worker must not be able to move its saved credential into a different session.
+	placeAtLeast: admin,
 	override: true,
-	state: { status: ConnectorStatus, token: bool(), servers: arr(ConnectorServer) },
+	state: { active: bool(), status: ConnectorStatus, token: bool(), servers: arr(ConnectorServer) },
 	methods: {
 		/** Asks Discord how the bot stands and which servers it is in: `status` and `servers` say it. */
 		check: method(obj({})),
@@ -306,6 +302,7 @@ export const ConnectorKind = discordPlugin.thing("connector", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
+			for: "people",
 			gives: ["status", "token", "servers", "check"],
 			atLeast: viewer,
 		},
@@ -313,7 +310,7 @@ export const ConnectorKind = discordPlugin.thing("connector", {
 			label: messages.message("tickUse"),
 			for: "agents",
 			gives: [
-				"read",
+				"active",
 				"listServers",
 				"listChannels",
 				"listThreads",

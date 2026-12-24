@@ -1,10 +1,5 @@
-// The Discord connector end to end: a real Pi Roam server with this plugin, a session's worker whose agent runs scripts
-// on a faux model (`testHarness`), and a stand-in Discord. The connector lives in Pi, above the session, as people place
-// it. Its tools: servers, channels, threads, a search (its filters, pages, an index not there yet), a read (since a time,
-// back in pages, around a message, a forum, a channel's threads with newer messages). Also what Discord refuses, a rate
-// limit, the token kept secret, and the connector beside a bot with the same token and without one. Posts are
-// `connector-post.test.ts`'s. One server for the file; each case has a Discord of its own and saves its token anew, so
-// nothing is known from the case before.
+// End-to-end connector tests through a real Roam session and a stand-in Discord. The connector lives in the session
+// that opts in; the worker exercises the model-visible tools. Each case saves its own stand-in token.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
@@ -15,6 +10,7 @@ import {
 	type PiRoamPrincipal,
 	RequestInbox,
 	until,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -22,6 +18,7 @@ import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	owner as machineOwner,
 	type PagePerson,
+	refused,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -31,7 +28,6 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { type ConnectorId, ConnectorKind } from "../connector-kind.ts";
-import { BotKind } from "../contract.ts";
 import { snowflakeAt } from "../discord/inbound.ts";
 import {
 	DM,
@@ -55,7 +51,7 @@ let plugin: string;
 let t: TestServer;
 let h: TestHarness;
 let owner: PagePerson;
-let pi: WorkspaceId;
+
 let connector: ConnectorId;
 let discord: FakeDiscord;
 
@@ -63,12 +59,13 @@ before(async () => {
 	plugin = await pluginCopy();
 	t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
-	pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-	connector = await t.host.root(
-		async (ctx) => (await makeThing(await ctx.get(Things, {}), ConnectorKind, inPi(), ctx)).thing,
-		context,
-	);
 	h = await testHarness(t, { plugins: [plugin] }, context);
+	await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const makeAt = (workspace: WorkspaceId) => makeThing(things, ConnectorKind, inWorkspace(workspace), ctx);
+		await refused(makeAt(await things.pi({}, ctx)), "forbidden");
+		connector = (await makeAt(h.workspace)).thing;
+	}, context);
 	await h.held(connector, (held) => held.granted.has("use"), context);
 });
 
@@ -99,9 +96,9 @@ async function start(options: FakeOptions, token = TOKEN): Promise<void> {
 	discord.requests.length = 0;
 }
 
-/** How a thing is made in Pi for the owner. */
-const inPi = () =>
-	({ workspace: pi, name: "Discord", input: {}, by: { kind: "person", person: owner.person } }) as const;
+/** How a person opts their session in. */
+const inWorkspace = (workspace: WorkspaceId) =>
+	({ workspace, name: "Discord", input: {}, by: { kind: "person", person: owner.person } }) as const;
 
 async function asOwner<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
 	return (await t.client(owner, context)).root(fn, context);
@@ -109,7 +106,7 @@ async function asOwner<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promis
 
 /** The connector as the owner edits it. */
 async function editing(ctx: Ctx<PiRoamPrincipal>) {
-	return withTicks(await ctx.get(ConnectorKind.contract, { workspace: pi, thing: connector }), "edit")!;
+	return withTicks(await ctx.get(ConnectorKind.contract, { workspace: h.workspace, thing: connector }), "edit")!;
 }
 
 /** Has the agent run `code` with `d` as the connector's tools; the script's text answer. */
@@ -538,27 +535,55 @@ describe("the token", () => {
 	});
 });
 
-describe("beside the bot", () => {
-	it("opens no connection of its own, and leaves a bot with the same token connected", async () => {
-		discord.write(GENERAL, NOW - HOUR, "Ann", { content: "hi" });
-		await answerOf(`return d.read({ channel: "${GENERAL}" });`);
-		assert.equal(discord.connections, 0, "the connector alone opens none");
-		const bot = await t.host.root(
-			async (ctx) => (await makeThing(await ctx.get(Things, {}), BotKind, inPi(), ctx)).thing,
-			context,
-		);
+it("has no tools in an unconfigured session and opens no Discord listener even with a token", async () => {
+	const quiet = await testHarness(t, { plugins: [plugin] }, context);
+	try {
+		const code = `return Object.keys(tools).filter(name => name.startsWith("badlogic__discord__"));`;
+		const expectNoTools = async () => {
+			quiet.respond([
+				fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Done.")]),
+			]);
+			assert.equal((await quiet.ask("Check tools.", context)).status, "done");
+			assert.match(quiet.results().at(-1)!.text, /\[\]$/);
+		};
+		await expectNoTools();
+		assert.match(await script(code), /badlogic__discord__connector__servers/);
+
+		// Even a credential moved to Global by an admin must not grant an inherited opt-in.
+		const top = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 		await asOwner(async (ctx) => {
-			const ref = await ctx.get(BotKind.contract, { workspace: pi, thing: bot });
-			await withTicks(ref, "edit")!.setToken({ token: TOKEN }, ctx);
-			await until(ref.status!, (status) => status.kind === "connected", within("the bot connected", ctx));
-			assert.deepEqual(texts(await answerOf(`return d.read({ channel: "${GENERAL}" });`)), ["hi"]);
-			assert.equal(discord.connections, 1);
-			assert.equal(ref.status!.value.kind, "connected");
-			// The bot gone: the connector keeps its own token.
-			await withTicks(ref, "edit")!.removeToken({}, ctx);
+			const move = withTicks(await ctx.get(Workspace, { workspace: top }), "move")!;
+			await move.moveThing({ thing: connector, from: h.workspace }, ctx);
 		});
-		assert.deepEqual(texts(await answerOf(`return d.read({ channel: "${GENERAL}" });`)), ["hi"]);
-	});
+		await quiet.held(connector, (held) => held.depth > 0 && held.granted.has("use"), context);
+		await expectNoTools();
+		await quiet.host.root(async (ctx) => {
+			const ref = withTicks(
+				await ctx.get(ConnectorKind.contract, { workspace: quiet.workspace, thing: connector }),
+				"use",
+			)!;
+			await refused(ref.listServers({}, ctx), "forbidden");
+		}, context);
+		// Moving the same configured Thing into a different session may give it Use, but never activates it.
+		await asOwner(async (ctx) => {
+			const move = withTicks(await ctx.get(Workspace, { workspace: quiet.workspace }), "move")!;
+			await move.moveThing({ thing: connector, from: top }, ctx);
+		});
+		await quiet.held(connector, (held) => held.depth === 0 && held.granted.has("use"), context);
+		await expectNoTools();
+		await quiet.host.root(async (ctx) => {
+			const ref = withTicks(
+				await ctx.get(ConnectorKind.contract, { workspace: quiet.workspace, thing: connector }),
+				"use",
+			)!;
+			await assert.rejects(ref.listServers({}, ctx), /connector belongs to another session/);
+		}, context);
+		assert.deepEqual(discord.requests, []);
+		assert.equal(discord.connections, 0);
+	} finally {
+		await quiet.close(context);
+	}
 });
 
 /** The words of an answer's messages. */

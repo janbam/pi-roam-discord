@@ -1,11 +1,5 @@
-// One bot's calls to Discord's HTTP API (v10): post a message (split into Discord's 2000 characters, pinging nobody),
-// show "typing…", read a channel; for the connector, any read (`get`) and one message exactly as given (`send`). A rate
-// limit (429) waits as long as Discord says (up to `waitMax`) and tries again. Only reads retry a server error;
-// for a write, that error leaves its outcome unknown. Nothing of Pi Roam's: `fetch` and the pause are handed in, so a
-// test drives it with fakes.
-
-import { chunks, MESSAGE_MAX } from "./chunks.ts";
-import { type DiscordMessage, later } from "./inbound.ts";
+// Token-bound HTTP for connector reads and confirmed sends. Retry bounded rate limits; retry a 5xx only for reads,
+// since Discord may already have accepted a write. Fetch and the pause are handed in for deterministic tests.
 
 /** Discord's API address. */
 export const API_URL = "https://discord.com/api/v10";
@@ -21,7 +15,7 @@ export type RestOptions = {
 	readonly waitMax?: number;
 };
 
-/** A channel as Discord answers it (the fields the bridge reads). */
+/** A channel as Discord answers it (the fields the connector reads). */
 export type DiscordChannel = {
 	readonly id: string;
 	readonly type: number;
@@ -69,56 +63,6 @@ export class Rest {
 		this.#options = options;
 	}
 
-	/**
-	 * Posts `text` to channel `channel` as one message per chunk, in order, the first one a reply to message `replyTo`
-	 * when given (still posted when that message is gone); answers the messages' ids. The agent's `<@id>` pings that
-	 * user, never a role or @everyone.
-	 */
-	async post(channel: string, text: string, replyTo?: string): Promise<string[]> {
-		const ids: string[] = [];
-		for (const [at, content] of chunks(text, MESSAGE_MAX).entries()) {
-			const answer = (await this.#call("POST", `/channels/${channel}/messages`, {
-				content,
-				allowed_mentions: { parse: ["users"], replied_user: true },
-				...(at === 0 && replyTo !== undefined
-					? { message_reference: { message_id: replyTo, fail_if_not_exists: false } }
-					: {}),
-			})) as { id?: string };
-			if (answer.id !== undefined) ids.push(answer.id);
-		}
-		return ids;
-	}
-
-	/** Posts file `name` (`data`) with `text` to channel `channel`, pinging nobody; answers the message's id. */
-	async postFile(channel: string, name: string, data: Uint8Array, text: string): Promise<string> {
-		const form = new FormData();
-		form.set(
-			"payload_json",
-			JSON.stringify({ content: text.slice(0, MESSAGE_MAX), allowed_mentions: { parse: [] } }),
-		);
-		// Copied into a plain ArrayBuffer: what a Blob takes.
-		form.set("files[0]", new Blob([new Uint8Array(data)]), name);
-		const answer = (await this.#call("POST", `/channels/${channel}/messages`, form)) as { id?: string };
-		return answer.id ?? "";
-	}
-
-	/** Shows "typing…" in channel `channel` (for about 10 s). */
-	async typing(channel: string): Promise<void> {
-		await this.#call("POST", `/channels/${channel}/typing`, undefined);
-	}
-
-	/** Up to `limit` (at most 100) messages of channel `channel` before message `before`, newest first. */
-	async messagesBefore(channel: string, before: string, limit: number): Promise<DiscordMessage[]> {
-		const query = new URLSearchParams({ before, limit: String(Math.min(100, limit)) });
-		const page = (await this.#call("GET", `/channels/${channel}/messages?${query}`, undefined)) as DiscordMessage[];
-		return Array.isArray(page) ? [...page].sort((a, b) => (later(a.id, b.id) ? -1 : 1)) : [];
-	}
-
-	/** Channel `channel` as Discord answers it. */
-	async channel(channel: string): Promise<DiscordChannel> {
-		return (await this.#call("GET", `/channels/${channel}`, undefined)) as DiscordChannel;
-	}
-
 	/** What Discord answers at `path` (a trust boundary: its caller reads the fields it names). */
 	get(path: string, query?: URLSearchParams): Promise<unknown> {
 		return this.#call("GET", query === undefined || query.size === 0 ? path : `${path}?${query}`, undefined);
@@ -139,10 +83,10 @@ export class Rest {
 				method,
 				headers: {
 					authorization: `Bot ${this.#options.token}`,
-					...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }),
-					"user-agent": "DiscordBot (https://github.com/badlogic/pi-roam-discord, 0.1.0)",
+					...(body === undefined ? {} : { "content-type": "application/json" }),
+					"user-agent": "DiscordBot (https://github.com/janbam/pi-roam-discord, 0.1.0)",
 				},
-				...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			});
 			if (response.status === 204) return {};
 			// Trust boundary: Discord's JSON, read for the fields named.
