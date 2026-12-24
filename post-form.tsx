@@ -33,7 +33,7 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	/** The text as the person edits it; `undefined`: not edited. */
 	const [edited, setEdited] = useState<string>();
 	if (status !== "open") return null;
-	const { connector, bot, channel, replyTo } = input;
+	const { connector, bot, botId, channel, replyTo } = input;
 	const text = edited ?? input.text;
 	const problem =
 		text.trim() === "" ? t("postEmpty") : text.length > MESSAGE_MAX ? t("postTooLong", MESSAGE_MAX) : undefined;
@@ -41,7 +41,8 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	const blocked = pending || refreshing || !canAnswer;
 	const post = () => {
 		if (blocked || problem !== undefined) return;
-		void answer({ connector, channel, text, ...(replyTo === undefined ? {} : { replyTo: replyTo.message }) });
+		// Approve the account behind the displayed name, not just its mutable label.
+		void answer({ connector, botId, channel, text, ...(replyTo === undefined ? {} : { replyTo: replyTo.message }) });
 	};
 	return (
 		<Stack align="stretch" data-discord-post="" gap="small">

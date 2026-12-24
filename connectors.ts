@@ -272,7 +272,10 @@ export function serveConnectors(host: FacetHost<PiRoamPrincipal>): void {
 						break;
 				}
 				const confirmed = confirmedIn(outcome.result, connector);
+				// Verify the sender with the same credential the client will use for the post.
 				const { client } = await open(connector, ctx);
+				if (confirmed.botId === undefined || (await client.identity()).id !== confirmed.botId)
+					throw invalid("args", "discord: the bot no longer matches this approval; ask for a new approval");
 				const guild = await client.guildOf(confirmed.channel);
 				const key = { connector, request };
 				const before = await self.tx(async (tx) => {

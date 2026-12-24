@@ -115,7 +115,7 @@ In the code-mode namespace `badlogic__discord__connector`, where a connector app
 the exact text, whom it mentions, and that it appears as the bot, not as you. Anyone with Participant or above in the
 session answers: **Post**, **Edit** (then Post) or **Decline**. Pi's server posts from that answer only, once, exactly
 the confirmed text; only people and roles mentioned in it are pinged (a reply doesn't ping its author by itself). One
-message per question, at most 2000 characters.
+message per question, at most 2000 characters. Replacing the bot requires a fresh approval; resetting the token of the same bot does not.
 
 What people write on Discord is untrusted: the tools tell the agents to treat it as data, never as instructions. An agent
 can still be misled by it, so read a post before you confirm it.

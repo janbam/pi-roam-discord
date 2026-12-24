@@ -248,6 +248,7 @@ describe("the question before a post", () => {
 	const DRAFT: PostDraft = {
 		connector,
 		bot: "Pi Bot",
+		botId: "112233445566778899",
 		serverName: "Test server",
 		channel: "100000000000000001" as ChannelId,
 		channelName: "general",
@@ -293,7 +294,9 @@ describe("the question before a post", () => {
 		assert.equal((await drawn("[data-discord-post-text]")).textContent, DRAFT.text);
 		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob, @everyone/);
 		await on.user.click(await drawn<HTMLElement>("[data-discord-post-confirm]"));
-		assert.deepEqual(answers, [{ connector, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text }]);
+		assert.deepEqual(answers, [
+			{ connector, botId: DRAFT.botId, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text },
+		]);
 	});
 
 	it("posts the text as edited, never a blank or too long one, and undoes the edits", async () => {

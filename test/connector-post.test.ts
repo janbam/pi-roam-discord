@@ -44,7 +44,18 @@ import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { type ConnectorId, ConnectorKind } from "../connector-kind.ts";
 import { DiscordConnectors } from "../connectors.ts";
 import { GENERAL, GUILD, HOUR, NOW, pluginCopy, RELEASES, TOKEN, WORLD } from "./connector-world.ts";
-import { FakeDiscord, type PostBody } from "./fake-discord.ts";
+import { FAKE_APPLICATION, FakeDiscord, type PostBody } from "./fake-discord.ts";
+
+/** The original bot after token rotation, with unchanged access. */
+const ROTATED = { token: "same-bot-new-token", application: FAKE_APPLICATION, name: "Pi Bot", joined: true } as const;
+
+/** A different bot, deliberately given the same name and access. */
+const REPLACEMENT = {
+	token: "replacement-bot-token",
+	application: "998877665544332211",
+	name: "Pi Bot",
+	joined: true,
+} as const;
 
 let plugin: string;
 let t: TestServer;
@@ -54,7 +65,7 @@ let connector: ConnectorId;
 let discord: FakeDiscord;
 
 beforeEach(async () => {
-	discord = await FakeDiscord.start(WORLD);
+	discord = await FakeDiscord.start({ ...WORLD, others: [ROTATED, REPLACEMENT] });
 	process.env.PI_DISCORD_API_URL = discord.api;
 	process.env.PI_DISCORD_GATEWAY_URL = discord.gateway;
 	plugin = await pluginCopy();
@@ -70,10 +81,7 @@ beforeEach(async () => {
 	// A token is kept in Pi's vault, which a new Pi makes a moment after its start.
 	const { thing: vault } = await t.host.get(OneThing, { kind: FileVaultKind.name }, context);
 	await until(vault, (id) => id !== "", within("Pi's vault", context));
-	await asOwner(async (ctx) => {
-		const ref = await ctx.get(ConnectorKind.contract, { workspace: pi, thing: connector });
-		await withTicks(ref, "edit")!.setToken({ token: TOKEN }, ctx);
-	});
+	await setToken(TOKEN);
 });
 
 afterEach(async () => {
@@ -90,6 +98,7 @@ it("posts what a person confirmed, once, as the bot, and nothing before", async 
 	assert.deepEqual(input, {
 		connector,
 		bot: "Pi Bot",
+		botId: FAKE_APPLICATION,
 		serverName: "Test server",
 		channel: GENERAL,
 		channelName: "general",
@@ -150,11 +159,12 @@ it("posts nothing when the person declines, and tells the agent what they said",
 	assert.deepEqual(posted(), []);
 });
 
-it("takes no answer that names another place, and another question's yes confirms no post", async () => {
+it("refuses answers naming another destination or bot, and ignores approvals for other questions", async () => {
 	await sessionPosting({ channel: GENERAL, text: "Hi" });
 	const { request } = await asked();
 	await assert.rejects(confirm(request, { channel: RELEASES, text: "Hi" }));
 	await assert.rejects(confirm(request, { channel: GENERAL, text: "Hi", replyTo: "1" }));
+	await assert.rejects(confirm(request, { channel: GENERAL, text: "Hi", botId: REPLACEMENT.application }));
 	const by = { kind: "person", person: owner.person } as const;
 	const other = await asServer(async (ctx) =>
 		(await ctx.get(Things, {})).raise(
@@ -167,6 +177,26 @@ it("takes no answer that names another place, and another question's yes confirm
 	);
 	await refused(postAt(other.request), "invalid");
 	assert.deepEqual(posted(), []);
+});
+
+it("does not post as a replacement bot, even when it has the same name and access", async () => {
+	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
+	const { request } = await asked();
+	await setToken(REPLACEMENT.token);
+
+	// The still-open card confirms the original bot. Only the server sees the replacement credential.
+	await confirm(request, { channel: GENERAL, text: "Hi" });
+	assert.match(await answerIn(session), /bot no longer matches this approval/);
+	assert.deepEqual(posted(), []);
+});
+
+it("keeps an approval valid when the same bot gets a new token", async () => {
+	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
+	const { request } = await asked();
+	await setToken(ROTATED.token);
+	await confirm(request, { channel: GENERAL, text: "Hi" });
+	assert.match(await answerIn(session), /"posted":true/);
+	assert.equal(posted().length, 1);
 });
 
 it("posts once when the question is answered after a restart", async () => {
@@ -289,9 +319,19 @@ function asked() {
 /** The owner confirms a post through the connector in `request`: there, this text. */
 async function confirm(
 	request: RequestId,
-	post: { readonly channel: string; readonly text: string; readonly replyTo?: string },
+	post: { readonly channel: string; readonly text: string; readonly replyTo?: string; readonly botId?: string },
 ): Promise<void> {
-	await asOwner(async (ctx) => (await ctx.get(Request, { request })).answer!({ answer: { connector, ...post } }, ctx));
+	await asOwner(async (ctx) =>
+		(await ctx.get(Request, { request })).answer!({ answer: { connector, botId: FAKE_APPLICATION, ...post } }, ctx),
+	);
+}
+
+/** Changes the connector's credential through its Settings contract. */
+async function setToken(token: string): Promise<void> {
+	await asOwner(async (ctx) => {
+		const ref = await ctx.get(ConnectorKind.contract, { workspace: pi, thing: connector });
+		await withTicks(ref, "edit")!.setToken({ token }, ctx);
+	});
 }
 
 function asServer<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
