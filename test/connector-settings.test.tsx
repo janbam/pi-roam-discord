@@ -292,7 +292,7 @@ describe("the question before a post", () => {
 		assert.match((await drawn("[data-discord-post-as]")).textContent ?? "", /as the bot Pi Bot, not as you/);
 		assert.match((await drawn("[data-discord-post-reply]")).textContent ?? "", /In reply to Ann: When\?/);
 		assert.equal((await drawn("[data-discord-post-text]")).textContent, DRAFT.text);
-		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob$/);
+		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob, @everyone$/);
 		await on.user.click(await drawn<HTMLElement>("[data-discord-post-confirm]"));
 		assert.deepEqual(answers, [
 			{ connector, botId: DRAFT.botId, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text },

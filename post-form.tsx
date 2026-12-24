@@ -118,11 +118,13 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	);
 }
 
-/** Whom the send can ping, once per Discord ID; show IDs when display names collide. */
+/** Whom the send can ping; show IDs when display names collide. */
 function pingsIn(text: string, names: Props["input"]["names"]): string[] {
-	// Only explicit user and role mentions can ping; the send disables broadcast mentions.
+	// Show broadcasts as well as explicit targets; a permitted bot can ping either.
 	const known = new Map(names.map(({ mention, name }) => [mention, name]));
-	const mentions = new Set((text.match(/<@[!&]?[0-9]+>/g) ?? []).map((mention) => mention.replace("<@!", "<@")));
+	const mentions = new Set(
+		(text.match(/<@[!&]?[0-9]+>|@everyone\b|@here\b/g) ?? []).map((mention) => mention.replace("<@!", "<@")),
+	);
 	const labels = new Map<string, number>();
 	for (const mention of mentions) {
 		const label = known.get(mention) ?? mention;

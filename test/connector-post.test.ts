@@ -140,14 +140,14 @@ it("posts the text as the person edited it, pinging only whom that text mentions
 		{ mention: "<@90000000000000066>", name: "@Bob" },
 		{ mention: "<@&700000000000000001>", name: "@Team" },
 	]);
-	const text = "Tomorrow, <@90000000000000065>";
+	const text = "Tomorrow, <@90000000000000065> @here";
 	await confirm(request, { channel: GENERAL, replyTo: question, text });
 	assert.match(await answerIn(session), /Tomorrow/);
 	const [body] = posted();
 	assert.equal(body!.content, text);
 	assert.deepEqual(body!.message_reference, { message_id: question, fail_if_not_exists: true });
 	assert.deepEqual(body!.allowed_mentions, {
-		parse: [],
+		parse: ["everyone"],
 		users: ["90000000000000065"],
 		roles: [],
 		replied_user: false,
