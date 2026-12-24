@@ -1,19 +1,16 @@
 {
 	"name": "badlogic-discord",
 	"version": "0.1.0",
-	"description": "Discord in Pi, two things: a bot that answers people in Discord (each channel a session, each thread a subagent), and a connector with which your agents search and read Discord, and post once you confirmed.",
+	"description": "Session-only Discord search and reading, with human approval for posts. No automatic replies or notifications.",
 	"keywords": [
 		"pi-roam-plugin"
 	],
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/badlogic/pi-roam-discord.git"
+		"url": "git+https://github.com/janbam/pi-roam-discord.git"
 	},
 	"type": "module",
-	"exports": {
-		"./contract": "./contract.ts"
-	},
 	"engines": {
 		"node": ">=26.15.1"
 	},

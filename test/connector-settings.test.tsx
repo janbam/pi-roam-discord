@@ -26,7 +26,7 @@ import type { ConfirmedPost } from "../post-request.ts";
 const pi = ids.workspace("pi");
 const connector = ids.thing("c1", ConnectorKind);
 const APP = "123456789012345678";
-const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot&permissions=274877975552`;
+const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot&permissions=0`;
 const BOT_PAGE = `https://discord.com/developers/applications/${APP}/bot`;
 const CONNECTED: ConnectorStatus = {
 	kind: "connected",

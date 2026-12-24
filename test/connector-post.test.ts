@@ -22,6 +22,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -62,6 +63,7 @@ let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 let connector: ConnectorId;
+let optedIn: SessionId;
 let discord: FakeDiscord;
 
 beforeEach(async () => {
@@ -71,17 +73,10 @@ beforeEach(async () => {
 	plugin = await pluginCopy();
 	t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
-	const by = { kind: "person", person: owner.person } as const;
-	[pi, connector] = await asServer(async (ctx) => {
-		const things = await ctx.get(Things, {});
-		const top = await things.pi({}, ctx);
-		const made = await makeThing(things, ConnectorKind, { workspace: top, name: "Discord", input: {}, by }, ctx);
-		return [top, made.thing] as const;
-	});
+	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	// A token is kept in Pi's vault, which a new Pi makes a moment after its start.
 	const { thing: vault } = await t.host.get(OneThing, { kind: FileVaultKind.name }, context);
 	await until(vault, (id) => id !== "", within("Pi's vault", context));
-	await setToken(TOKEN);
 });
 
 afterEach(async () => {
@@ -190,9 +185,11 @@ it("does not give a different session the status or decline note of a Discord re
 		const input = { workspace: pi, name: "Other", input: {}, by };
 		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, input, ctx)).workspace);
 	});
+	const otherConnector = await makeConnector(other);
+	await setToken(TOKEN, other, otherConnector);
 	const worker = await t.client({ kind: "worker", session: other }, context);
 	await worker.root(async (ctx) => {
-		const ref = withTicks(await ctx.get(ConnectorKind.contract, { workspace: other, thing: connector }), "use")!;
+		const ref = withTicks(await ctx.get(ConnectorKind.contract, { workspace: other, thing: otherConnector }), "use")!;
 		// Prove the worker holds the connector so a connector refusal cannot masquerade as request scoping.
 		assert.equal((await ref.listServers({}, ctx)).bot, "Pi Bot");
 		await refused(ref.post({ request }, ctx), "forbidden");
@@ -203,6 +200,29 @@ it("does not give a different session the status or decline note of a Discord re
 	}, context);
 	assert.match(await answerIn(session), /Private to this session/);
 	assert.deepEqual(posted(), []);
+});
+
+it("refuses Discord calls from another session even if explicitly given Use on the connector", async () => {
+	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
+	const { request } = await asked();
+	const other = await asServer(async (ctx) => {
+		const by = { kind: "person", person: owner.person } as const;
+		const input = { workspace: pi, name: "Other", input: {}, by };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, input, ctx)).workspace);
+	});
+	await asOwner(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: session }), "share")!;
+		await share.setRole({ party: { kind: "agent", session: other }, role: "viewer", thing: connector }, ctx);
+	});
+	const worker = await t.client({ kind: "worker", session: other }, context);
+	const before = discord.requests.length;
+	await worker.root(async (ctx) => {
+		const ref = withTicks(await ctx.get(ConnectorKind.contract, { workspace: session, thing: connector }), "use")!;
+		await assert.rejects(ref.listServers({}, ctx), /connector in your own session/);
+	}, context);
+	assert.equal(discord.requests.length, before);
+	await asOwner(async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+	await answerIn(session);
 });
 
 it("does not post as a replacement bot, even when it has the same name and access", async () => {
@@ -298,6 +318,9 @@ async function sessionPosting(post: { channel: string; text: string; replyTo?: s
 		);
 		return sessionOf(made.workspace);
 	});
+	optedIn = session;
+	connector = await makeConnector(session);
+	await setToken(TOKEN);
 	await asOwner(async (ctx) => {
 		const send = withTicks(await mainOf(session, ctx), "send")!;
 		await send.submit({ parts: ["Go."], whenBusy: "steer", requestId: uuidv7() }, ctx);
@@ -366,10 +389,20 @@ async function confirm(
 	);
 }
 
+/** The opted-in session's own connector, made by a person. */
+async function makeConnector(workspace: WorkspaceId): Promise<ConnectorId> {
+	const by = { kind: "person", person: owner.person } as const;
+	return asServer(
+		async (ctx) =>
+			(await makeThing(await ctx.get(Things, {}), ConnectorKind, { workspace, name: "Discord", input: {}, by }, ctx))
+				.thing,
+	);
+}
+
 /** Changes the connector's credential through its Settings contract. */
-async function setToken(token: string): Promise<void> {
+async function setToken(token: string, workspace: WorkspaceId = optedIn, thing = connector): Promise<void> {
 	await asOwner(async (ctx) => {
-		const ref = await ctx.get(ConnectorKind.contract, { workspace: pi, thing: connector });
+		const ref = await ctx.get(ConnectorKind.contract, { workspace, thing });
 		await withTicks(ref, "edit")!.setToken({ token }, ctx);
 	});
 }

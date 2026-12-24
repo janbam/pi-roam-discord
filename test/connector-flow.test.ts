@@ -56,24 +56,7 @@ it("walks a new connector to its server, and posts an agent's message as the per
 	try {
 		const t = page.server;
 		const by = { kind: "person", person: page.as.person } as const;
-		const [pi, connector] = await t.host.root(async (ctx) => {
-			const things = await ctx.get(Things, {});
-			const top = await things.pi({}, ctx);
-			const input = { workspace: top, name: "Discord", input: {}, by };
-			return [top, (await makeThing(things, ConnectorKind, input, ctx)).thing] as const;
-		}, context);
-		await page.open(`/w/${pi}/t/${connector}/settings`);
-		await b.wait(`document.querySelector('[data-discord-step="setup"]') !== null`);
-		await shot("connector-1-setup");
-		await b.type("[data-discord-token-field]", TOKEN);
-		await b.click("[data-discord-save-token]");
-		await b.wait(`document.querySelector('[data-discord-step="invite"]') !== null`);
-		await shot("connector-2-invite");
-		discord.join();
-		await b.click('[data-discord-action="check-again"]');
-		await b.wait(`document.querySelector('[data-discord-step="ready"]') !== null`);
-		await shot("connector-3-ready");
-
+		const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 		const post = { channel: GENERAL, text: "On Friday, **promised** @everyone", replyTo: question };
 		const code = `return await tools.badlogic__discord__connector__post(${JSON.stringify(post)});`;
 		const provider = await testModelProvider(
@@ -86,6 +69,22 @@ it("walks a new connector to its server, and posts an agent's message as the per
 			const input = { workspace: pi, name: "Errands", input: { model }, by };
 			return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, input, ctx)).workspace);
 		}, context);
+		const connector = await t.host.root(async (ctx) => {
+			const input = { workspace: session, name: "Discord", input: {}, by };
+			return (await makeThing(await ctx.get(Things, {}), ConnectorKind, input, ctx)).thing;
+		}, context);
+		await page.open(`/w/${session}/t/${connector}/settings`);
+		await b.wait(`document.querySelector('[data-discord-step="setup"]') !== null`);
+		await shot("connector-1-setup");
+		await b.type("[data-discord-token-field]", TOKEN);
+		await b.click("[data-discord-save-token]");
+		await b.wait(`document.querySelector('[data-discord-step="invite"]') !== null`);
+		await shot("connector-2-invite");
+		discord.join();
+		await b.click('[data-discord-action="check-again"]');
+		await b.wait(`document.querySelector('[data-discord-step="ready"]') !== null`);
+		await shot("connector-3-ready");
+
 		await (await t.client(page.as, context)).root(async (ctx) => {
 			const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 			const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
