@@ -1,7 +1,7 @@
 // One bot's calls to Discord's HTTP API (v10): post a message (split into Discord's 2000 characters, pinging nobody),
 // show "typing…", read a channel; for the connector, any read (`get`) and one message exactly as given (`send`). A rate
-// limit (429) waits as long as Discord says (up to `waitMax`) and tries again; a server error tries again after a
-// pause; anything else is refused with Discord's words. Nothing of Pi Roam's: `fetch` and the pause are handed in, so a
+// limit (429) waits as long as Discord says (up to `waitMax`) and tries again. Only reads retry a server error;
+// for a write, that error leaves its outcome unknown. Nothing of Pi Roam's: `fetch` and the pause are handed in, so a
 // test drives it with fakes.
 
 import { chunks, MESSAGE_MAX } from "./chunks.ts";
@@ -133,7 +133,7 @@ export class Rest {
 		return answer.id;
 	}
 
-	async #call(method: string, path: string, body: unknown): Promise<unknown> {
+	async #call(method: "GET" | "POST", path: string, body: unknown): Promise<unknown> {
 		for (let attempt = 1; ; attempt++) {
 			const response = await this.#options.fetch(`${this.#options.url}${path}`, {
 				method,
@@ -157,7 +157,8 @@ export class Rest {
 				await this.#options.sleep(Math.ceil((answer.retry_after ?? 1) * 1000));
 				continue;
 			}
-			if (attempt < TRIES && response.status >= 500) {
+			// A write may have landed despite a 5xx. Preserve that uncertainty for the caller.
+			if (method === "GET" && attempt < TRIES && response.status >= 500) {
 				await this.#options.sleep(1000 * attempt);
 				continue;
 			}

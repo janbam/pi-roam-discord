@@ -236,6 +236,18 @@ it("never sends one again whose outcome is unknown", async () => {
 	assert.deepEqual(posted(), []);
 });
 
+it("does not retry a server error or release the send claim", async () => {
+	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
+	const { request } = await asked();
+	// The server error may hide a successful send; a later refusal cannot make replay safe.
+	discord.refuse(/messages$/, 502, {}, 1);
+	discord.refuse(/messages$/, 403, { message: "Missing Permissions", code: 50013 }, 1);
+	await confirm(request, { channel: GENERAL, text: "Hi" });
+	assert.match(await answerIn(session), /may or may not have been posted/);
+	await assert.rejects(postAt(request), /may or may not have been posted/);
+	assert.equal(discord.requests.filter((each) => each === `POST /channels/${GENERAL}/messages`).length, 1);
+});
+
 /** What was posted to Discord. */
 const posted = (): readonly PostBody[] => discord.bodies;
 
