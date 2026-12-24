@@ -248,6 +248,7 @@ describe("the question before a post", () => {
 	const DRAFT: PostDraft = {
 		connector,
 		bot: "Pi Bot",
+		botId: "112233445566778899",
 		serverName: "Test server",
 		channel: "100000000000000001" as ChannelId,
 		channelName: "general",
@@ -291,9 +292,28 @@ describe("the question before a post", () => {
 		assert.match((await drawn("[data-discord-post-as]")).textContent ?? "", /as the bot Pi Bot, not as you/);
 		assert.match((await drawn("[data-discord-post-reply]")).textContent ?? "", /In reply to Ann: When\?/);
 		assert.equal((await drawn("[data-discord-post-text]")).textContent, DRAFT.text);
-		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob, @everyone/);
+		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob, @everyone$/);
 		await on.user.click(await drawn<HTMLElement>("[data-discord-post-confirm]"));
-		assert.deepEqual(answers, [{ connector, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text }]);
+		assert.deepEqual(answers, [
+			{ connector, botId: DRAFT.botId, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text },
+		]);
+	});
+
+	it("shows both recipients when two Discord IDs have the same display name", async () => {
+		await asked({
+			input: {
+				...DRAFT,
+				text: "<@8> <@!8> <@9>",
+				names: [
+					{ mention: "<@8>", name: "@Bob" },
+					{ mention: "<@9>", name: "@Bob" },
+				],
+			},
+		});
+		assert.match(
+			(await drawn("[data-discord-post-pings]")).textContent ?? "",
+			/Mentions: @Bob \(<@8>\), @Bob \(<@9>\)$/,
+		);
 	});
 
 	it("posts the text as edited, never a blank or too long one, and undoes the edits", async () => {
@@ -317,6 +337,14 @@ describe("the question before a post", () => {
 			answers.map((each) => each.text),
 			["Tomorrow"],
 		);
+	});
+
+	it("explains why a legacy approval cannot post and still allows declining it", async () => {
+		const { on, answers, declines } = await asked({ input: { ...DRAFT, botId: undefined } });
+		assert.match(document.body.textContent ?? "", /Ask for a new approval/);
+		assert.equal((await drawn<HTMLButtonElement>("[data-discord-post-confirm]")).disabled, true);
+		await on.user.click(await drawn<HTMLElement>("[data-discord-post-decline]"));
+		assert.deepEqual([answers.length, declines.length], [0, 1]);
 	});
 
 	it("declines", async () => {

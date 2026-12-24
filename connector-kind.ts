@@ -245,6 +245,8 @@ export const DraftPost = obj({
 export const PostDraft = obj({
 	connector: str(),
 	bot: str(),
+	// Older drafts have no bot ID and cannot authorize a send.
+	botId: opt(Snowflake),
 	serverName: str(),
 	channel: ChannelId,
 	channelName: str(),

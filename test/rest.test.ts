@@ -1,5 +1,5 @@
 // The REST client on a fake fetch: a long answer posted as several messages in order, pinging nobody, with the bot's
-// token; a rate limit waited out as Discord says; a server error tried again; a refusal thrown with Discord's words.
+// token; a rate limit waited out as Discord says; a read retried after a server error, but never a write.
 
 import assert from "node:assert/strict";
 import { beforeEach, it } from "node:test";
@@ -67,10 +67,24 @@ it("waits out a rate limit as long as Discord says, then posts", async () => {
 	assert.equal(calls.length, 2);
 });
 
-it("tries again after a server error", async () => {
+it("retries a read after a server error", async () => {
 	answers.push(new Response("oops", { status: 502 }));
-	await rest.post("42", "hi");
+	await rest.get("/channels/42");
 	assert.equal(calls.length, 2);
+});
+
+it("surfaces the first ambiguous send instead of retrying it", async () => {
+	// A later refusal would say nothing about whether Discord accepted the first attempt.
+	answers.push(new Response("oops", { status: 502 }), new Response("denied", { status: 403 }));
+	await assert.rejects(
+		rest.send("42", {
+			content: "hi",
+			nonce: "notice-1",
+			allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
+		}),
+		{ status: 502 },
+	);
+	assert.equal(calls.length, 1);
 });
 
 it("throws a refusal with Discord's words", async () => {

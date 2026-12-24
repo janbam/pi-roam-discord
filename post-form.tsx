@@ -33,15 +33,23 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	/** The text as the person edits it; `undefined`: not edited. */
 	const [edited, setEdited] = useState<string>();
 	if (status !== "open") return null;
-	const { connector, bot, channel, replyTo } = input;
+	const { connector, bot, botId, channel, replyTo } = input;
 	const text = edited ?? input.text;
+	// A legacy draft stays readable and dismissible but cannot authorize a send.
 	const problem =
-		text.trim() === "" ? t("postEmpty") : text.length > MESSAGE_MAX ? t("postTooLong", MESSAGE_MAX) : undefined;
+		botId === undefined
+			? t("postUnbound")
+			: text.trim() === ""
+				? t("postEmpty")
+				: text.length > MESSAGE_MAX
+					? t("postTooLong", MESSAGE_MAX)
+					: undefined;
 	const pings = pingsIn(text, input.names);
 	const blocked = pending || refreshing || !canAnswer;
 	const post = () => {
 		if (blocked || problem !== undefined) return;
-		void answer({ connector, channel, text, ...(replyTo === undefined ? {} : { replyTo: replyTo.message }) });
+		// Approve the account behind the displayed name, not just its mutable label.
+		void answer({ connector, botId, channel, text, ...(replyTo === undefined ? {} : { replyTo: replyTo.message }) });
 	};
 	return (
 		<Stack align="stretch" data-discord-post="" gap="small">
@@ -88,7 +96,7 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 						</Button>
 						<Button
 							data-discord-post-edit=""
-							disabled={blocked}
+							disabled={blocked || botId === undefined}
 							hierarchy="secondary"
 							onClick={() => setEdited(edited === undefined ? input.text : undefined)}
 						>
@@ -110,9 +118,22 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	);
 }
 
-/** Whom `text` pings, each once: by name where `names` knows it, else as written. */
+/** Whom the send can ping; show IDs when display names collide. */
 function pingsIn(text: string, names: Props["input"]["names"]): string[] {
+	// Show broadcasts as well as explicit targets; a permitted bot can ping either.
 	const known = new Map(names.map(({ mention, name }) => [mention, name]));
-	const found = text.match(/<@[!&]?[0-9]+>|@everyone\b|@here\b/g) ?? [];
-	return [...new Set(found.map((mention) => known.get(mention.replace("<@!", "<@")) ?? mention))];
+	const mentions = new Set(
+		(text.match(/<@[!&]?[0-9]+>|@everyone\b|@here\b/g) ?? []).map((mention) => mention.replace("<@!", "<@")),
+	);
+	const labels = new Map<string, number>();
+	for (const mention of mentions) {
+		const label = known.get(mention) ?? mention;
+		labels.set(label, (labels.get(label) ?? 0) + 1);
+	}
+
+	// Identical display names are not the same recipient.
+	return [...mentions].map((mention) => {
+		const label = known.get(mention) ?? mention;
+		return labels.get(label) === 1 ? label : `${label} (${mention})`;
+	});
 }

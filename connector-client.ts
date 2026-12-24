@@ -4,7 +4,7 @@
 // (`discord/refusals.ts`), a token Discord refuses also told to `refused`. Names of servers and channels are kept for a
 // moment (`Recent`), so a script's many calls don't ask for them again. It knows no thing, secret or caller.
 
-import { type Context, invalid, type Static } from "@earendil-works/pi-roam/v1";
+import { type Context, checkValue, invalid, type Static } from "@earendil-works/pi-roam/v1";
 import type { ChannelId } from "./channel-id.ts";
 import type {
 	ArchivedThreadsAnswer,
@@ -25,6 +25,7 @@ import type {
 	ThreadRow,
 	ThreadsAnswer,
 } from "./connector-kind.ts";
+import { Snowflake } from "./connector-kind.ts";
 import {
 	cut,
 	EXCERPT_MAX,
@@ -132,6 +133,14 @@ export class Client {
 		this.#options = options;
 	}
 
+	/** The Discord account authenticated by this client; fail closed if Discord does not identify it. */
+	async identity(): Promise<User> {
+		const me = (await this.#get("/users/@me", { doing: "asking for the bot", needs: "nothing" })) as User | null;
+		if (me == null || checkValue(Snowflake, me.id) !== undefined || typeof me.username !== "string")
+			throw invalid("args", "discord: Discord did not identify this bot");
+		return me;
+	}
+
 	/** The bot's name, its application, and what that application allows. */
 	async bot(): Promise<{ user: string; application: string; content: boolean; publicBot: boolean }> {
 		const attempt = { doing: "asking for the bot", needs: "nothing" };
@@ -165,8 +174,8 @@ export class Client {
 	}
 
 	async listServers(): Promise<{ bot: string; servers: ConnectorServer[] }> {
-		const [me, servers] = await Promise.all([this.#me(), this.servers()]);
-		return { bot: me, servers };
+		const [me, servers] = await Promise.all([this.identity(), this.servers()]);
+		return { bot: nameOf(me), servers };
 	}
 
 	async listChannels({
@@ -334,7 +343,7 @@ export class Client {
 			throw invalid("args", `discord: #${place.name} is a forum, which holds only threads: name one of its threads`);
 		const names = await this.#names(place.guild);
 		const [bot, replied, mentioned] = await Promise.all([
-			this.#me(),
+			this.identity(),
 			replyTo === undefined
 				? undefined
 				: (this.#get(`/channels/${channel}/messages/${replyTo}`, {
@@ -345,7 +354,8 @@ export class Client {
 		]);
 		return {
 			connector,
-			bot,
+			bot: nameOf(bot),
+			botId: bot.id,
 			serverName: place.guildName,
 			channel,
 			channelName: place.name,
@@ -516,13 +526,6 @@ export class Client {
 				.filter((role) => roles.includes(role.id))
 				.map((role) => ({ mention: `<@&${role.id}>`, name: `@${role.name}` })),
 		];
-	}
-
-	/** The bot's name. */
-	async #me(): Promise<string> {
-		return nameOf(
-			(await this.#recently("/users/@me", NAMES_MS, { doing: "asking for the bot", needs: "nothing" })) as User,
-		);
 	}
 
 	async #guildName(server: string): Promise<string> {
