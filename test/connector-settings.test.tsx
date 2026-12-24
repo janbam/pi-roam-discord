@@ -292,11 +292,28 @@ describe("the question before a post", () => {
 		assert.match((await drawn("[data-discord-post-as]")).textContent ?? "", /as the bot Pi Bot, not as you/);
 		assert.match((await drawn("[data-discord-post-reply]")).textContent ?? "", /In reply to Ann: When\?/);
 		assert.equal((await drawn("[data-discord-post-text]")).textContent, DRAFT.text);
-		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob, @everyone/);
+		assert.match((await drawn("[data-discord-post-pings]")).textContent ?? "", /Mentions: @Bob$/);
 		await on.user.click(await drawn<HTMLElement>("[data-discord-post-confirm]"));
 		assert.deepEqual(answers, [
 			{ connector, botId: DRAFT.botId, channel: DRAFT.channel, replyTo: "7", text: DRAFT.text },
 		]);
+	});
+
+	it("shows both recipients when two Discord IDs have the same display name", async () => {
+		await asked({
+			input: {
+				...DRAFT,
+				text: "<@8> <@!8> <@9>",
+				names: [
+					{ mention: "<@8>", name: "@Bob" },
+					{ mention: "<@9>", name: "@Bob" },
+				],
+			},
+		});
+		assert.match(
+			(await drawn("[data-discord-post-pings]")).textContent ?? "",
+			/Mentions: @Bob \(<@8>\), @Bob \(<@9>\)$/,
+		);
 	});
 
 	it("posts the text as edited, never a blank or too long one, and undoes the edits", async () => {

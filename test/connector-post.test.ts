@@ -182,6 +182,29 @@ it("refuses answers naming another destination or bot, and ignores approvals for
 	assert.deepEqual(posted(), []);
 });
 
+it("does not give a different session the status or decline note of a Discord request", async () => {
+	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
+	const { request } = await asked();
+	const other = await asServer(async (ctx) => {
+		const by = { kind: "person", person: owner.person } as const;
+		const input = { workspace: pi, name: "Other", input: {}, by };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, input, ctx)).workspace);
+	});
+	const worker = await t.client({ kind: "worker", session: other }, context);
+	await worker.root(async (ctx) => {
+		const ref = withTicks(await ctx.get(ConnectorKind.contract, { workspace: other, thing: connector }), "use")!;
+		// Prove the worker holds the connector so a connector refusal cannot masquerade as request scoping.
+		assert.equal((await ref.listServers({}, ctx)).bot, "Pi Bot");
+		await refused(ref.post({ request }, ctx), "forbidden");
+		await asOwner(async (personCtx) =>
+			(await personCtx.get(Request, { request })).decline!({ why: "Private to this session" }, personCtx),
+		);
+		await refused(ref.post({ request }, ctx), "forbidden");
+	}, context);
+	assert.match(await answerIn(session), /Private to this session/);
+	assert.deepEqual(posted(), []);
+});
+
 it("does not post as a replacement bot, even when it has the same name and access", async () => {
 	const session = await sessionPosting({ channel: GENERAL, text: "Hi" });
 	const { request } = await asked();

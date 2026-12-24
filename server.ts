@@ -1,7 +1,7 @@
 // The Discord plugin on the server: the bridge (`bridge.ts`), the relay each bridged session's worker reports to, and
 // the bot kind, whose state and methods are its bot's slice of the bridge; the connectors (`connectors.ts`), the
 // connector kind, whose state and methods are its connector's, and the question before a post (`post-request.ts`). The
-// things layer admits; nothing here checks a caller.
+// things layer admits callers to each connector; posting also checks which session owns the request.
 
 import {
 	type Admission,
@@ -9,8 +9,10 @@ import {
 	constant,
 	defineFacet,
 	deny,
+	forbidden,
 	type PiRoamPrincipal,
 	type SessionId,
+	SessionRequests,
 } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { serveBridge } from "./bridge.ts";
@@ -101,7 +103,15 @@ export default defineFacet((host, self) => {
 				search: (args, ctx) => connectors.search({ connector, args }, ctx),
 				readMessages: (args, ctx) => connectors.readMessages({ connector, args }, ctx),
 				draftPost: (args, ctx) => connectors.draftPost({ connector, args }, ctx),
-				post: ({ request }, ctx) => connectors.post({ connector, request }, ctx),
+				post: async ({ request }, ctx) => {
+					// Before touching the server-only outcome, require this worker's own Discord request.
+					const principal = ctx.principal;
+					if (principal?.kind !== "worker") throw forbidden("discord: only a session worker can request a send");
+					const requests = await ctx.get(SessionRequests, { session: principal.session });
+					const { type } = await requests.read({ request }, ctx);
+					if (type !== PostRequest.name) throw forbidden("discord: this is not a Discord post request");
+					return connectors.post({ connector, request }, ctx);
+				},
 			};
 		},
 		/** Its rows go with it (its token's secret goes with the thing); safe to repeat. */

@@ -118,9 +118,20 @@ export function PostForm({ input, status, canAnswer, refreshing, pending, failed
 	);
 }
 
-/** Whom `text` pings, each once: by name where `names` knows it, else as written. */
+/** Whom the send can ping, once per Discord ID; show IDs when display names collide. */
 function pingsIn(text: string, names: Props["input"]["names"]): string[] {
+	// Only explicit user and role mentions can ping; the send disables broadcast mentions.
 	const known = new Map(names.map(({ mention, name }) => [mention, name]));
-	const found = text.match(/<@[!&]?[0-9]+>|@everyone\b|@here\b/g) ?? [];
-	return [...new Set(found.map((mention) => known.get(mention.replace("<@!", "<@")) ?? mention))];
+	const mentions = new Set((text.match(/<@[!&]?[0-9]+>/g) ?? []).map((mention) => mention.replace("<@!", "<@")));
+	const labels = new Map<string, number>();
+	for (const mention of mentions) {
+		const label = known.get(mention) ?? mention;
+		labels.set(label, (labels.get(label) ?? 0) + 1);
+	}
+
+	// Identical display names are not the same recipient.
+	return [...mentions].map((mention) => {
+		const label = known.get(mention) ?? mention;
+		return labels.get(label) === 1 ? label : `${label} (${mention})`;
+	});
 }
